@@ -10,8 +10,9 @@
  * contents in blocks, read ahead), and so serves programs there - a video
  * player that browses, plays and seeks - an ordinary tree of files.
  *
- * Each message is a struct chanfs_msg, in this machine's byte order (the
- * socket is local), then plen bytes of payload.  Paths are absolute in the
+ * Each message is a struct chanfs_msg, then plen bytes of payload.  Every
+ * number, in the header and in payloads, is little-endian: a provider may
+ * be on another machine, at the far end of a bridge.  Paths are absolute in the
  * provider's tree ("/" its root), with no NUL.
  *
  *   HELLO    both ways, first: a = CHANFS_PROTO_VERSION; from the provider,
@@ -30,6 +31,11 @@
  *   CLOSE    chanfs: payload = a path the last who had it open has closed
  *   INVAL    provider: payload = a path whose attributes, entries or
  *            contents have changed: what chanfs kept of it goes
+ *   NAME     chanfs, to the provider's HELLO: payload = the name of the
+ *            directory it got (its own, or NAME-2, NAME-3... when that was
+ *            taken); a bridge between the two learns where its tree is
+ *
+ * A side ignores a message of a type it does not know.
  *
  * A request still waiting when its provider disconnects fails with EIO, and
  * the provider's directory goes.
@@ -58,6 +64,7 @@ enum chanfs_type {
 	CHANFS_OPEN    = 9,
 	CHANFS_CLOSE   = 10,
 	CHANFS_INVAL   = 11,
+	CHANFS_NAME    = 12,
 };
 
 struct chanfs_msg {

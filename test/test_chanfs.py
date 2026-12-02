@@ -26,9 +26,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHANFS = os.environ.get("CHANFS") or os.path.join(HERE, "..", "build", "chanfs", "chanfs")
 
-HDR = struct.Struct("=IIQQQQ")          # struct chanfs_msg
-ATTR = struct.Struct("=IIQq")           # struct chanfs_attr
-(HELLO, STAT, ATTR_T, READDIR, DIRENTS, READ, DATA, ERROR, OPEN, CLOSE, INVAL) = range(1, 12)
+HDR = struct.Struct("<IIQQQQ")          # struct chanfs_msg
+ATTR = struct.Struct("<IIQq")           # struct chanfs_attr
+(HELLO, STAT, ATTR_T, READDIR, DIRENTS, READ, DATA, ERROR, OPEN, CLOSE, INVAL, NAME) = range(1, 13)
 BLOCK = 64 << 10                        # (the tests mount with block=64)
 
 
@@ -108,7 +108,7 @@ class Provider:
                         for n in part:
                             st = os.lstat(os.path.join(self.local(path), n))
                             nb = n.encode()
-                            out += self.attr(st) + struct.pack("=H", len(nb)) + nb
+                            out += self.attr(st) + struct.pack("<H", len(nb)) + nb
                         self.send(DIRENTS, req, 0, more, out)
                 elif t == READ:
                     if path in self.hold:
@@ -300,11 +300,15 @@ def test_inval_open_close(m, remote, big, provider):
 
 @with_mount
 def test_providers_come_and_go(m, remote, big, provider):
-    """two providers of one name: NAME and NAME-2; one gone: its directory goes, a read waiting for it fails (EIO)"""
+    """two providers of one name: NAME and NAME-2, each told which; one gone: its directory goes, a read waiting for it fails (EIO)"""
     a = provider("far", remote)
     expect(wait_for(lambda: os.listdir(m.mnt) == ["far"]), os.listdir(m.mnt))   # (a is "far")
     b = provider("far", remote)
     expect(wait_for(lambda: sorted(os.listdir(m.mnt)) == ["far", "far-2"]), os.listdir(m.mnt))
+    # each was told the directory it got (NAME)
+    names = lambda p: [path for t, path, _, _ in p.log if t == NAME]
+    expect(wait_for(lambda: names(a) == ["far"] and names(b) == ["far-2"]),
+           "NAME: %r %r" % (names(a), names(b)))
     b.hold.add("/films/movie.mkv")
     path = os.path.join(m.mnt, "far-2", "films", "movie.mkv")
     result = {}

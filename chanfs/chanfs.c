@@ -27,6 +27,7 @@
 #include <fuse_lowlevel.h>
 #include "chanfs_proto.h"
 
+#include <endian.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -176,7 +177,8 @@ static double now(void)
 static int send_msg(struct conn *c, uint32_t type, uint64_t req, uint64_t a,
 		    uint64_t b, const void *payload, uint32_t plen)
 {
-	struct chanfs_msg m = { type, plen, 0, req, a, b };
+	struct chanfs_msg m = { htole32(type), htole32(plen), 0, htole64(req),
+				htole64(a), htole64(b) };
 	int ok = 1;
 
 	if (c->dead)
@@ -366,8 +368,15 @@ static int fresh(double t)
 	return now() - t < opts.timeout;
 }
 
-static void attr_to_stat(const struct chanfs_attr *a, struct stat *st)
+/* (a's fields little-endian, as they came) */
+static void attr_to_stat(const struct chanfs_attr *wire, struct stat *st)
 {
+	struct chanfs_attr x = {
+		le32toh(wire->mode), le32toh(wire->nlink),
+		le64toh(wire->size), (int64_t) le64toh((uint64_t) wire->mtime)
+	};
+	const struct chanfs_attr *a = &x;
+
 	memset(st, 0, sizeof(*st));
 	st->st_mode = a->mode & ~(S_IWUSR | S_IWGRP | S_IWOTH);   /* read-only */
 	st->st_nlink = a->nlink ? a->nlink : 1;
@@ -697,6 +706,8 @@ static void on_hello(struct conn *c, char *payload, size_t len)
 		snprintf(name, sizeof(name), "%.200s-%d", payload, k);
 	}
 	c->name = strdup(name);
+	if (c->name)
+		send_msg(c, CHANFS_NAME, 0, 0, 0, c->name, strlen(c->name));
 	c->root = make_node(c, "/");
 	if (c->root) {
 		struct stat st;
@@ -754,6 +765,7 @@ static void on_dirents(struct conn *c, struct chanfs_msg *m, char *payload)
 		uint16_t nl;
 		memcpy(&a, payload + at, sizeof(a));
 		memcpy(&nl, payload + at + sizeof(a), 2);
+		nl = le16toh(nl);
 		at += sizeof(a) + 2;
 		if (at + nl > m->plen)
 			break;
@@ -900,6 +912,11 @@ static void *conn_thread(void *arg)
 	char me[] = "chanfs";
 	send_msg(c, CHANFS_HELLO, 0, CHANFS_PROTO_VERSION, 0, me, sizeof(me) - 1);
 	while (read_full(c->fd, &m, sizeof(m)) == 0) {
+		m.type = le32toh(m.type);
+		m.plen = le32toh(m.plen);
+		m.req = le64toh(m.req);
+		m.a = le64toh(m.a);
+		m.b = le64toh(m.b);
 		if (m.plen > CHANFS_MAX_PAYLOAD)
 			break;
 		char *payload = malloc(m.plen + 1);
