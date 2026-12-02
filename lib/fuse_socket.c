@@ -16,6 +16,7 @@
 #include <netdb.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <stdint.h>
 
 #define MAX_CLIENTS 16
 #define BUFFER_SIZE 256
@@ -37,12 +38,13 @@ static int fuse_socket_command(int fd, char *command) {
     get_node_path(NULL, ino, path+l,sizeof(path)-l);
     l = strlen(path);
     path[l++] = '\n';
-    write(fd,path,l);
+    if (write(fd,path,l) < 0) return -1;
   }
+  return 0;
 }
 
-static int client_handler(void *client) {
-  int sock = (int)client;
+static void *client_handler(void *client) {
+  int sock = (int)(intptr_t)client;
   int size;
   char msg[BUFFER_SIZE];
   while((size = read(sock,msg,sizeof(msg))) > 0) {
@@ -50,9 +52,11 @@ static int client_handler(void *client) {
     fuse_socket_command(sock,msg);
     strcpy(msg,"None");
   }
+  return NULL;
 }
 
 static void *accept_clients(void *arg) {
+    (void) arg;
     while (1) {
         struct sockaddr_in client_addr;
         socklen_t addrlen = sizeof(client_addr);
@@ -68,7 +72,7 @@ static void *accept_clients(void *arg) {
             clients[client_count++] = client;
 
 	    pthread_t tid;
-	    pthread_create(&tid, NULL, client_handler, (void *)client);
+	    pthread_create(&tid, NULL, client_handler, (void *)(intptr_t)client);
 	    pthread_detach(tid);
         } else {
             close(client);
@@ -79,6 +83,7 @@ static void *accept_clients(void *arg) {
 }
 
 void fuse_report_socket(int flags) {
+  (void) flags;
   fuse_log(FUSE_LOG_INFO,"Socket is %s\n",socket_file_content);
 }
     
@@ -95,19 +100,19 @@ int fuse_socket_init(void) {
     snprintf(socket_file->name, 10*sizeof(*socket_file), ".socket:%s:%d", hostname, pid);
 
     socket_file->namelen=strlen(socket_file->name);
-    socket_file->ino    =(int)socket_file;
+    socket_file->ino    =(uintptr_t)socket_file;
     
     ((struct dirent *)socket_file)->d_type = DT_REG; // regular file
  
     server_fd = socket(AF_INET, SOCK_STREAM, 0);
-    if (server_fd < 0) return;
+    if (server_fd < 0) return 0;
 
     struct sockaddr_in addr = {0};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_ANY);
     addr.sin_port = 0;
 
-    if (bind(server_fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) return;
+    if (bind(server_fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) return 0;
     listen(server_fd, 5);
 
     socklen_t addrlen = sizeof(addr);

@@ -19,6 +19,7 @@
 #include "fuse_opt.h"
 #include "fuse_misc.h"
 #include "fuse_kernel.h"
+#include "fuse_socket.h"
 #include "util.h"
 
 #include <stdint.h>
@@ -569,7 +570,7 @@ int get_node_path(struct fuse *f, fuse_ino_t nodeid, char *buf,int size)
 {
         if (NULL == f) {
 	  if (fuse_dirty) return 1;
-	  f = fuse_last_alloc;
+	  f = (struct fuse *) fuse_last_alloc;
         }
 	
 	struct node *node = get_node_nocheck(f, nodeid);

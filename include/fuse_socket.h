@@ -7,6 +7,11 @@
 extern "C" {
 #endif
 
+struct fuse;
+/* the path of inode nodeid under the mount point, in buf (lib/fuse.c); f
+   NULL: the last struct fuse made.  0, or 1 if cut short, 2 if unknown */
+int get_node_path(struct fuse *f, fuse_ino_t nodeid, char *buf, int size);
+
 int fuse_socket_init(void);
 void fuse_report_socket(int flags);
 void fuse_socket_notify(const char *change, pid_t pid, const char *path);
